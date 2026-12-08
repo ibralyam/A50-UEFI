@@ -60,9 +60,9 @@ model=$(getprop ro.product.model 2>/dev/null)
 ui_print "device='$dev' model='$model'"
 match=0
 for c in $CODENAMES; do
-    case "`$dev" in "`$c"); esac
+    case "$dev" in "$c") esac
 done
-case "$model" in SM-A505*) match=1 ;; esac
+case "$dev" in "$c"); esac
 [ "$match" = 1 ] || die "this package is for the Galaxy A50 only (accepts: $CODENAMES / SM-A505*)"
 
 # ---- image sanity ----------------------------------------------------------
