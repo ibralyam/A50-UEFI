@@ -1,0 +1,91 @@
+name: build
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      fb_base:
+        description: "Framebuffer physical address (e.g. 0xNNNNNNNN) - leave empty to use device.conf"
+        required: false
+        default: ""
+      chain_load_addr:
+        description: "Free-RAM address to copy the appended UEFI FD to - empty = chain disabled"
+        required: false
+        default: ""
+      build_edk2:
+        description: "Also try the EDK2 build (needs platform/A50Pkg/A50.dsc)"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install toolchain
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends clang lld llvm shellcheck dash zip unzip python3
+      - name: Lint shell
+        run: |
+          shellcheck -S warning -x scripts/*.sh tools/*.sh tests/*.sh
+          shellcheck -S warning -s sh packaging/zip/META-INF/com/google/android/update-binary packaging/collect/META-INF/com/google/android/update-binary
+      - name: Unit tests, PIC check, flasher simulation
+        run: scripts/build.sh test
+
+  stage0:
+    needs: test
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install toolchain
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends clang lld llvm zip unzip python3
+      - name: Build + package
+        env:
+          FB_BASE: ${{ inputs.fb_base }}
+          CHAIN_LOAD_ADDR: ${{ inputs.chain_load_addr }}
+        run: scripts/build.sh package
+      - name: Collector zip
+        run: scripts/build.sh collect
+      - uses: actions/upload-artifact@v4
+        with:
+          name: a50-stage0
+          path: dist/
+          if-no-files-found: error
+      - name: Release (tags only)
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            dist/*.zip
+            dist/SHA256SUMS
+          body: |
+            Phase 0 probe. The zip in this release was built from UNVERIFIED defaults
+            (generic boot.img header). For real hardware, build locally with
+            TEMPLATE_BOOTIMG=<your dump> scripts/build.sh package. See docs/HONESTY.md.
+
+  edk2:
+    if: ${{ inputs.build_edk2 }}
+    needs: test
+    runs-on: ubuntu-24.04
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install toolchain
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends build-essential uuid-dev iasl nasm git \
+            python3 python3-distutils gcc-aarch64-linux-gnu
+      - run: scripts/build-edk2.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: a50-edk2
+          path: dist/A50_UEFI.fd

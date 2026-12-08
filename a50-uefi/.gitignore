@@ -1,0 +1,11 @@
+stage0/build/
+dist/
+build-edk2/
+a50-ground-truth-*/
+# never commit Samsung firmware images
+*.img
+*.tar
+*.lz4
+*.dtb
+!tests/**/*.img
+__pycache__/

@@ -1,0 +1,260 @@
+#!/sbin/sh
+# A50 ground-truth collector for TWRP. READ-ONLY: writes nothing to any partition.
+# Output (internal storage, Download/):
+#   a50-groundtruth-<time>.txt   full log (redacted: serial, IMEI-like, MAC)
+#   a50-live.dtb                 live device tree (binary), if the kernel exposes it
+#   a50-boot-hdr4k.bin / a50-recovery-hdr4k.bin / a50-vbmeta-hdr4k.bin   first 4 KiB of each partition
+# POSIX sh (TWRP busybox ash). Test hooks: A50_WORK, A50_OUT_DIRS.
+
+OUTFD=${2:-1}
+WORK=${A50_WORK:-/tmp/a50collect}
+ui_print() { echo "ui_print $1" >&"$OUTFD"; echo "ui_print" >&"$OUTFD"; }
+
+mkdir -p "$WORK" || { ui_print "cannot create $WORK"; exit 1; }
+RAW="$WORK/raw.txt"
+: > "$RAW"
+TS=$(date +%Y%m%d-%H%M%S 2>/dev/null || echo now)
+
+ui_print "=============================="
+ui_print " A50 ground-truth collector"
+ui_print " (read-only, nothing is flashed)"
+ui_print "=============================="
+
+# ---- find a writable Download dir ------------------------------------------
+grep -q ' /data ' /proc/mounts 2>/dev/null || mount /data >/dev/null 2>&1
+OUT=""
+for d in ${A50_OUT_DIRS:-/sdcard/Download /data/media/0/Download /external_sd/Download}; do
+    p=${d%/*}
+    if [ -d "$p" ] && mkdir -p "$d" 2>/dev/null && : > "$d/.a50w" 2>/dev/null; then
+        rm -f "$d/.a50w"; OUT=$d; break
+    fi
+done
+if [ -z "$OUT" ]; then
+    OUT="$WORK/out"; mkdir -p "$OUT"
+    ui_print "WARNING: internal storage not writable (is /data decrypted/mounted in TWRP?)"
+    ui_print "Files stay in $OUT : pull with  adb pull $OUT"
+fi
+LOG="$OUT/a50-groundtruth-$TS.txt"
+
+# ---- helpers ---------------------------------------------------------------
+sec()  { printf '\n\n######## %s ########\n' "$1" >> "$RAW"; }
+cmd()  { printf '\n$ %s\n' "$1" >> "$RAW"; sh -c "$1" >> "$RAW" 2>&1; }
+catf() { printf '\n--- %s ---\n' "$1" >> "$RAW"
+         if [ -r "$1" ]; then cat "$1" >> "$RAW" 2>&1; else echo "(missing/unreadable)" >> "$RAW"; fi; }
+say()  { echo "$*" >> "$RAW"; }
+u32()  { od -An -tu4 -j "$2" -N 4 "$1" 2>/dev/null | tr -d ' \n'; }
+hex()  { [ -n "$1" ] && printf '0x%x' "$1" || printf 'n/a'; }
+
+find_part() {
+    for d in /dev/block/by-name /dev/block/bootdevice/by-name /dev/block/platform/*/by-name; do
+        [ -e "$d/$1" ] && { echo "$d/$1"; return 0; }
+    done
+    return 1
+}
+
+decode_boot() { # label device
+    f=$2
+    say ""; say "== $1 ($f) =="
+    [ -e "$f" ] || { say "partition not found"; return; }
+    magic=$(dd if="$f" bs=1 count=8 2>/dev/null)
+    say "magic=[$magic]"
+    [ "$magic" = "ANDROID!" ] || { say "not an Android boot image (or od/dd unusable)"; return; }
+    ks=$(u32 "$f" 8);  ka=$(u32 "$f" 12); rs=$(u32 "$f" 16); ra=$(u32 "$f" 20)
+    ss=$(u32 "$f" 24); sa=$(u32 "$f" 28); ta=$(u32 "$f" 32); ps=$(u32 "$f" 36)
+    hv=$(u32 "$f" 40); ov=$(u32 "$f" 44)
+    say "kernel_size=$(hex "$ks") kernel_addr=$(hex "$ka")"
+    say "ramdisk_size=$(hex "$rs") ramdisk_addr=$(hex "$ra")"
+    say "second_size=$(hex "$ss") second_addr=$(hex "$sa") tags_addr=$(hex "$ta")"
+    say "page_size=$ps header_version=$hv os_version=$(hex "$ov")"
+    say "cmdline=[$(dd if="$f" bs=1 skip=64 count=512 2>/dev/null | tr -d '\000')]"
+    say "extra_cmdline=[$(dd if="$f" bs=1 skip=608 count=1024 2>/dev/null | tr -d '\000')]"
+    if [ -n "$ps" ] && [ "$ps" -gt 0 ] 2>/dev/null; then
+        say "kernel_first_bytes@0=$(dd if="$f" bs="$ps" skip=1 count=1 2>/dev/null | od -An -tx1 -j 0 -N 4 | tr -d '\n') (1f 8b = gzip)"
+        say "arm64_Image_magic@56=$(dd if="$f" bs="$ps" skip=1 count=1 2>/dev/null | od -An -tx1 -j 56 -N 4 | tr -d '\n') (41 52 4d 64 = ARM\\x64)"
+        off=$ps
+        for n in $ks $rs $ss; do off=$((off + (n + ps - 1) / ps * ps)); done
+        if [ "$hv" -ge 1 ] 2>/dev/null; then
+            d1=$(u32 "$f" 1632); say "recovery_dtbo_size=$(hex "$d1")"
+            off=$((off + (d1 + ps - 1) / ps * ps))
+        fi
+        if [ "$hv" -ge 2 ] 2>/dev/null; then
+            d2=$(u32 "$f" 1648); say "dtb_size=$(hex "$d2")"
+            off=$((off + (d2 + ps - 1) / ps * ps))
+        fi
+        tr16=$(dd if="$f" bs="$ps" skip=$((off / ps)) count=1 2>/dev/null | head -c 16)
+        say "image_end_offset=$off trailer_bytes=[$tr16] (expect SEANDROIDENFORCE on Samsung)"
+    fi
+    say "-- header hex (first 2048 bytes) --"
+    dd if="$f" bs=2048 count=1 2>/dev/null | od -A d -t x1 -v >> "$RAW" 2>&1
+}
+
+# ---- 1. identity / TWRP / boot state ---------------------------------------
+sec "COLLECTOR"
+say "collector=a50-uefi ground-truth v5 time=$TS out=$OUT"
+cmd "date; uname -a; id"
+sec "IDENTITY (getprop)"
+cmd "getprop"
+sec "KEY IDENTITY LINES"
+cmd "for p in ro.product.device ro.product.name ro.product.model ro.product.board ro.board.platform ro.hardware ro.bootloader ro.build.display.id ro.build.version.release ro.build.version.sdk ro.boot.hardware ro.boot.bootloader ro.arch ro.twrp.version; do printf '%s=' \$p; getprop \$p; done"
+sec "TWRP"
+cmd "getprop | grep -i twrp"
+cmd "ls /twres 2>&1 | head -20"
+catf /etc/twrp.fstab
+catf /etc/recovery.fstab
+sec "BOOT / SECURITY STATE HINTS (KG/RMM/OEM-lock are shown on the Download-mode screen; read them there)"
+catf /proc/cmdline
+cmd "getprop | grep -i -E 'boot\\.|verified|warranty|knox|lock|rmm|kg|oem|vbmeta|secure|debuggable'"
+
+# ---- 2. CPU / memory -------------------------------------------------------
+sec "KERNEL / CPU"
+catf /proc/version
+catf /proc/cpuinfo
+sec "MEMORY"
+catf /proc/iomem
+catf /proc/meminfo
+grep -q ' /sys/kernel/debug ' /proc/mounts 2>/dev/null || mount -t debugfs none /sys/kernel/debug >/dev/null 2>&1
+catf /sys/kernel/debug/memblock/memory
+catf /sys/kernel/debug/memblock/reserved
+
+# ---- 3. device tree --------------------------------------------------------
+sec "DEVICE TREE (live)"
+cmd "ls /proc/device-tree 2>&1 | head -100"
+cmd "for f in model compatible; do printf '%s: ' \$f; cat /proc/device-tree/\$f 2>/dev/null | tr '\\000' ' '; echo; done"
+cmd "for d in /proc/device-tree/memory*; do echo \$d; od -An -tx1 -v \$d/reg 2>/dev/null; done"
+cmd "ls -R /proc/device-tree/reserved-memory 2>&1 | head -80"
+cmd "for d in /proc/device-tree/reserved-memory/*/; do echo \"== \$d\"; od -An -tx1 -v \${d}reg 2>/dev/null; od -An -c \${d}compatible 2>/dev/null; done"
+cmd "ls /proc/device-tree/psci /proc/device-tree/timer /proc/device-tree/interrupt-controller* 2>&1 | head -40"
+cmd "for f in /proc/device-tree/chosen/*; do echo \"== \$f\"; od -An -c \$f 2>/dev/null | head -5; done"
+if [ -r /sys/firmware/fdt ]; then
+    cat /sys/firmware/fdt > "$OUT/a50-live.dtb" 2>/dev/null && say "live dtb saved: a50-live.dtb ($(wc -c < "$OUT/a50-live.dtb") bytes)"
+else
+    tar -cf "$OUT/a50-device-tree.tar" -C /proc/device-tree . 2>/dev/null \
+        && say "tar of /proc/device-tree saved: a50-device-tree.tar" || say "no /sys/firmware/fdt and no tar of device-tree"
+fi
+
+# ---- 4. display ------------------------------------------------------------
+sec "DISPLAY / FRAMEBUFFER"
+cmd "for d in /sys/class/graphics/fb*; do echo \"== \$d\"; for a in name virtual_size stride bits_per_pixel modes mode; do printf '%s: ' \$a; cat \$d/\$a 2>/dev/null; echo; done; done"
+cmd "ls -l /dev/graphics /dev/dri 2>&1"
+cmd "for d in /sys/class/drm/card*; do echo \"== \$d\"; cat \$d/modes 2>/dev/null; done"
+cmd "dmesg | grep -i -E 'fb|framebuffer|decon|splash|panel|lcd|dsim|logo|cont_splash|simplefb'"
+
+# ---- 5. timer / GIC / PSCI -------------------------------------------------
+sec "TIMER / GIC / PSCI / SMC (dmesg)"
+cmd "dmesg | grep -i -E 'arch_timer|cntfrq|psci|gic|smccc|Reserved memory|memblock|cma|secure|el2|hyp'"
+catf /proc/interrupts
+
+# ---- 6. storage ------------------------------------------------------------
+sec "STORAGE / PARTITIONS"
+cmd "ls -l /dev/block/by-name /dev/block/bootdevice/by-name /dev/block/platform/*/by-name 2>&1"
+catf /proc/partitions
+catf /proc/mounts
+cmd "dmesg | grep -i -E 'ufs|mmc|dwmmc|sdhci'"
+
+# ---- 7. UART / console -----------------------------------------------------
+sec "UART / TTY"
+catf /proc/tty/drivers
+cmd "ls -l /sys/class/tty 2>&1 | head -60"
+cmd "ls /sys/bus/platform/devices 2>&1 | grep -i -E 'uart|serial|samsung'"
+cmd "dmesg | grep -i -E 'uart|serial|console|earlycon|s3c'"
+
+# ---- 8. boot images / vbmeta (read-only) ----------------------------------
+sec "BOOT IMAGE HEADERS (decoded, read-only)"
+BOOT=$(find_part boot);         REC=$(find_part recovery)
+VB=$(find_part vbmeta);         DTBO=$(find_part dtbo)
+decode_boot boot     "${BOOT:-/nonexistent}"
+decode_boot recovery "${REC:-/nonexistent}"
+sec "VBMETA (AVB) header"
+if [ -n "$VB" ]; then
+    say "vbmeta=$VB magic=[$(dd if="$VB" bs=1 count=4 2>/dev/null)]"
+    say "flags_be@120=$(od -An -tx1 -j 120 -N 4 "$VB" 2>/dev/null | tr -d '\n') (00 00 00 00 = verification enabled; bit0 = HASHTREE_DISABLED, bit1 = VERIFICATION_DISABLED)"
+    dd if="$VB" bs=256 count=1 2>/dev/null | od -A d -t x1 -v >> "$RAW" 2>&1
+else
+    say "no vbmeta partition found"
+fi
+for pair in "boot:$BOOT" "recovery:$REC" "vbmeta:$VB" "dtbo:$DTBO"; do
+    n=${pair%%:*}; dev=${pair#*:}
+    [ -n "$dev" ] && dd if="$dev" of="$OUT/a50-$n-hdr4k.bin" bs=4096 count=1 2>/dev/null
+done
+
+# ---- 8b. round-2 items: persistent-RAM / debug channels, kernel config ----
+sec "DEBUG CHANNELS (pstore / /dev/mem / kernel config)"
+cmd "ls -l /dev/mem /dev/kmem /dev/port 2>&1"
+cmd "ls -l /sys/fs/pstore /proc/last_kmsg 2>&1 | head -20"
+cmd "ls /sys/kernel/debug 2>&1 | head -60"
+if [ -r /proc/config.gz ]; then
+    cat /proc/config.gz > "$OUT/a50-kernel-config.gz" 2>/dev/null
+    say "kernel config saved: a50-kernel-config.gz"
+    cmd "zcat /proc/config.gz | grep -E 'DEVMEM|STRICT_DEVMEM|PSTORE|RAMOOPS|SEC_DEBUG|S3C2410_SERIAL|SERIAL_SAMSUNG|EXYNOS.*(DPU|DECON)|ARM_PSCI'"
+else
+    say "/proc/config.gz not exposed"
+fi
+sec "ROUND 3: ramoops layout / debugfs decon / firmware ids"
+cmd "for f in /sys/module/ramoops/parameters/*; do [ -f \$f ] && echo \"\$f=\$(cat \$f 2>/dev/null)\"; done"
+cmd "grep -i -E 'ramoops|pstore|persistent_ram' /proc/iomem"
+# persistent_ram zones start with signature 'DBGC'. Scan /proc/last_kmsg (2 MiB, suspected to
+# be the raw ramoops region) at 4 KiB steps; print offset + 12-byte header only. No payload.
+say "\$ scan last_kmsg for DBGC zone headers (offset: sig start size, hex)"
+if [ -r /proc/last_kmsg ]; then
+    i=0
+    while [ "$i" -lt 512 ]; do
+        h=$(dd if=/proc/last_kmsg bs=4096 skip=$i count=1 2>/dev/null | od -An -tx1 -N12 -v 2>/dev/null)
+        case "$h" in *"44 42 47 43"*) say "off=$((i*4096)) hdr=$h";; esac
+        i=$((i+1))
+    done
+fi
+cmd "ls -lR /sys/kernel/debug/decon 2>&1 | head -80"
+cmd "for f in /sys/kernel/debug/decon/*; do [ -f \$f ] && [ \$(wc -c < \$f) -lt 4096 ] && { echo \"== \$f\"; cat \$f 2>/dev/null | head -40; }; done"
+cmd "ls /sys/devices/platform | grep -i -E 'decon|dsim|dpp|disp'"
+cmd "getprop | grep -i -E 'ro\\.(boot\\.(bootloader|rp|revision)|build\\.(PDA|AP|version\\.incremental)|csc|omc|product\\.(model|name)|boot\\.sales|carrier)'"
+sec "STAGE0 REPORT (from pstore; only lines between the A50S0 markers)"
+# pstore is read-once: the kernel consumed it at boot. Extract our report text only (no other log content).
+for f in /sys/fs/pstore/*; do
+    [ -f "$f" ] || continue
+    if grep -a -q 'A50S0-REPORT-BEGIN' "$f" 2>/dev/null; then
+        say "== $f"
+        grep -a -A80 'A50S0-REPORT-BEGIN' "$f" 2>/dev/null | tr -cd '\11\12\15\40-\176' | sed -n '1,/A50S0-REPORT-END/p' | head -100 | while IFS= read -r l; do say "$l"; done
+    fi
+done
+cmd "ls -l /sys/fs/pstore"
+cmd "dmesg | grep -E 'persistent_ram|ramoops|pstore'"
+# the kernel rejects zones with a decayed header; also look for the marker in last_kmsg, just in case
+cmd "grep -a -c A50S0 /proc/last_kmsg 2>&1"
+sec "DEBUG SNAPSHOT / SEC LOG DT NODES"
+cmd "for d in /proc/device-tree/reserved-memory/debug_snapshot /proc/device-tree/reserved-memory/debug_snapshot/*; do [ -d \$d ] && { echo \"== \$d\"; od -An -tx1 -v \$d/reg 2>/dev/null; }; done"
+cmd "ls /proc/device-tree | grep -i -E 'sec|debug|ramoops|pstore'"
+
+# ---- 9. kernel log (last, biggest) ----------------------------------------
+sec "DMESG (full)"
+cmd "dmesg"
+sec "TWRP recovery.log (partition/fstab/decrypt info)"
+catf /tmp/recovery.log
+say ""; say "######## END ########"
+
+# ---- redact + write --------------------------------------------------------
+REDACT="$WORK/redact.sed"
+cat > "$REDACT" <<'EOF'
+s/(androidboot\.(serialno|em\.did|ap_serial|imei[A-Za-z0-9_]*)=)[^ ]+/\1<redacted>/g
+s/(\[(ro\.(serialno|boot\.serialno|boot\.em\.did|boot\.ap_serial)|ril\.[A-Za-z_.0-9]*(imei|serial|IMEI|Serial)[A-Za-z_.0-9]*|persist\.[A-Za-z_.]*(imei|serial)[A-Za-z_.0-9]*)\]: \[)[^]]*/\1<redacted>/g
+s/(ro\.serialno|ro\.boot\.serialno)=.*/\1=<redacted>/
+s/([0-9A-Fa-f][0-9A-Fa-f]:){5}[0-9A-Fa-f][0-9A-Fa-f]/<mac-redacted>/g
+s/(^|[^0-9A-Za-z])[0-9]{15}([^0-9A-Za-z]|$)/\1<15-digit-redacted>\2/g
+EOF
+if sed -E -f "$REDACT" "$RAW" > "$LOG" 2>/dev/null && [ -s "$LOG" ]; then
+    :
+else
+    cp "$RAW" "$LOG"
+    ui_print "WARNING: sed -E unavailable, log is NOT redacted - review before sharing"
+fi
+chmod 666 "$OUT"/a50-* 2>/dev/null
+sync
+
+ui_print "Done. Files in $OUT:"
+for f in "$OUT"/a50-*; do
+    [ -f "$f" ] && ui_print "  $(basename "$f")  ($(wc -c < "$f") bytes)"
+done
+ui_print "NOTE: a50-live.dtb contains your serial inside /chosen/bootargs."
+ui_print "      Mask it first:  python3 tools/fdtdump.py a50-live.dtb --scrub clean.dtb"
+ui_print "Send me the .txt (and the scrubbed dtb). Nothing was flashed."
+rm -rf "$WORK/raw.txt" "$REDACT"
+exit 0
