@@ -62,7 +62,7 @@ match=0
 for c in $CODENAMES; do
     case "$dev" in "$c") esac
 done
-case "$dev" in "$c"); esac
+case "$dev" in "$c") esac
 [ "$match" = 1 ] || die "this package is for the Galaxy A50 only (accepts: $CODENAMES / SM-A505*)"
 
 # ---- image sanity ----------------------------------------------------------
