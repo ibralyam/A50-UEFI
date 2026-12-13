@@ -37,3 +37,14 @@ HEADER_FROM=a50-boot-hdr4k.bin scripts/build.sh package      # FB_BASE=0xca00000
 | `.github/workflows/build.yml` | CI: shellcheck → unit/PIC/flasher tests → build → artifact → release on `v*` tags; manual inputs `fb_base`, `chain_load_addr`, `build_edk2` |
 | `docs/` | `PLAN.md` (phases), `HONESTY.md` (verified matrix), `GROUND_TRUTH.md` (what I need from you), `PHASE0.md`, `RECOVERY.md` |
 
+## Packaging model
+
+`stage0` is an arm64 `Image` (valid header, position-independent) placed in the **kernel** slot of
+your own boot.img header. s-boot loads it like a kernel. Later `bootimg.py chain` appends the EDK2 FD
+and stage0 relocates it. Flash UEFI to `boot`, keep TWRP in `recovery` as the rescue path.
+
+## Hard rules
+
+* Never flash anything not built from **your** boot.img header without reading `docs/HONESTY.md`.
+* Keep full stock firmware for Odin on your PC before the first flash.
+* Do not commit Samsung images (`.gitignore` blocks them).
