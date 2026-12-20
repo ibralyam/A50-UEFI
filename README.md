@@ -1,50 +1,80 @@
-# a50-uefi — UEFI bring-up for Samsung Galaxy A50 (SM-A505F, Exynos 9610)
+# a50-uefi: UEFI → Linux on Samsung Galaxy A50 (SM-A505F, Exynos 9610)
 
-Status: **Phase 0 scaffolding. Nothing here has run on a phone yet.** Read `docs/HONESTY.md` first.
+A work-in-progress port: Samsung s-boot → our stage0 → EDK2 (UEFI) → menu → downstream Linux 4.14.194 → own init → Ubuntu 24.04 arm64 on userdata, with Wi-Fi + SSH.
+Windows ARM64 was dropped (Samsung uH hypervisor owns EL2). Android is only used as a tester/rescue.
 
-Goals (in order): early memory/display (GOP) investigation → UEFI Shell / chainloader / ARM64 Linux
-boot menu → *feasibility study* for Windows ARM64.
+**Honesty rule:** every claim in `docs/` is tagged `[VERIFIED]` (seen on the phone), `[LOG]` (from a captured log), `[GUESS]`, or `UNKNOWN`. See `docs/HONESTY.md`.
 
-## Quick start
+## Status in one table (0–100%, honest)
+
+| Area | State |
+|---|---|
+| stage0 chainloader (s-boot → EDK2) | VERIFIED on device |
+| EDK2 reaches BDS, GOP console, button input, menu | VERIFIED |
+| Boot Linux 4.14.194 (Samsung "Mint Beta 1413" kernel) from the UEFI menu | VERIFIED (v54+) |
+| Own static init, USB CDC-ACM serial shell (COM port), file transfer | VERIFIED |
+| Ubuntu 24.04.5 rootfs.img on userdata (persistent) | VERIFIED |
+| Wi-Fi (SLSI mx140, needs `/vendor` bind in the chroot), DHCP, SSH key login | VERIFIED (v68) |
+| `wifi.txt` import, avahi `a50.local`, hotspot/sync PowerShell scripts | written, NOT tested on device/Windows |
+| Display *from Linux* (framebuffer) | NOT WORKING: panel keeps the s-boot frame; root cause understood from driver source, fix untested (`FBIOBLANK 0` then pan) |
+| Touch | UNKNOWN |
+| UFS access from UEFI (DMA) | NOT WORKING (parked; Linux sees UFS fine) |
+| USB networking (RNDIS Code 10, NCM host→device dropped) | NOT WORKING (serial/Wi-Fi used instead) |
+| Self-built kernel | NOT STARTED; script exists, Mint source URL and Proton clang 13 unknown/unavailable |
+| Mainline kernel, GPU (Mali-G72), Waydroid | NOT STARTED; Waydroid blocked by kernel config (see docs/KERNEL-REBUILD.md) |
+| CI (GitHub Actions) | workflow written, NEVER RUN; shellcheck never run |
+
+## Boot chain
+
+```
+s-boot ─► boot.img "kernel" field = [stage0 | EDK2 FD | pad | "A50LINUX" 4 KiB hdr | arm64 Image]
+stage0 ─► restores DECON trigger state, copies EDK2 FD to 0x90000000, jumps
+EDK2   ─► BDS menu (A50LinuxBoot.efi): copies Image to 0x80080000, initrd 0x89000000, DTB (s-boot's, 0x8a000000), ExitBootServices, jump with x0=DTB
+Linux  ─► own /init (payload/initramfs/init.c) → USB gadget serial → mount userdata → chroot Ubuntu → Wi-Fi/ssh
+```
+Details: `docs/ARCHITECTURE.md`.
+
+## Build (laptop or any Linux; needs clang, lld, python3, zip; EDK2 build needs the edk2 checkout)
 
 ```bash
-# 1. gather ground truth from your phone: no PC needed
-#    flash dist/A50-GroundTruth-Collector.zip in TWRP -> log appears in internal Download/
-#    (or, with adb: tools/collect_a50_info.sh)   files to send: docs/GROUND_TRUTH.md
-
-# 2. build + test everything locally (clang, lld, llvm, zip, python3, dash)
-scripts/build.sh all                 # tests + dist/*.zip
-
-# 3. real-device build: copy YOUR real boot header (a50-boot-hdr4k.bin from the collector)
-HEADER_FROM=a50-boot-hdr4k.bin scripts/build.sh package      # FB_BASE=0xca000000 already in device.conf
-# or, with a full boot.img dump:  TEMPLATE_BOOTIMG=~/a50/boot.img scripts/build.sh package
-#    -> dist/a50-stage0-boot-devicehdr.zip   (flash in TWRP)
-#    -> dist/a50-RESTORE-stock-boot.zip      (your rollback; only with TEMPLATE_BOOTIMG).
-#       The flasher always backs up the current partition to /sdcard/A50-UEFI/ first.
+# 0. test suite (no phone, no blobs needed except stage0/test/sample.dtb which is NOT tracked)
+bash scripts/build.sh test
+# 1. userland → initramfs  (alpine minirootfs tarball is NOT in the repo; download Alpine 3.25.0 aarch64)
+python3 -I scripts/mkcpio.py alpine-minirootfs-3.25.0-aarch64.tar.gz payload/initramfs/init payload/initramfs/a50-net.sh out.cpio.gz \
+  a50-shell.sh=payload/initramfs/a50-shell.sh a50-wifi.sh=payload/initramfs/a50-wifi.sh \
+  a50-wifi-add.sh=payload/initramfs/a50-wifi-add.sh a50-wifi-import.sh=payload/initramfs/a50-wifi-import.sh \
+  a50-status.sh=payload/initramfs/a50-status.sh [a50-fb=<built a50-fb>]
+#    init:  clang -target aarch64-linux-gnu -nostdlib -static -ffreestanding -fno-stack-protector -O2 -fuse-ld=lld -Wl,-e,_start payload/initramfs/init.c -o payload/initramfs/init
+# 2. EDK2 payload (dist/a50-uefi-payload.bin):  A50_UFS_PROBE=FALSE bash scripts/build-edk2.sh   (edk2 tag edk2-stable202511)
+# 3. flashable zip (your own boot header + kernel, from YOUR phone's boot backup; none are in this repo)
+A50_CMDLINE="androidboot.selinux=permissive loop.max_part=7 panic=5" \
+LINUX_IMAGE=/path/Image LINUX_RAMDISK=out.cpio.gz CHAIN_LOAD_ADDR=0x90000000 \
+UEFI_FD=dist/a50-uefi-payload.bin DECON_TRIGGER=1 HEADER_FROM=bk/hdr4k.bin bash scripts/build.sh package
+#    → dist/a50-stage0-boot-devicehdr-TRIGGER.zip
 ```
+`scripts/build-kernel.sh [fetch|config|build|package|all]` automates the kernel rebuild + swap (needs `KERNEL_REPO`, Proton clang 13.0.0; never run yet).
+
+## Flash / recovery (READ BEFORE FLASHING)
+1. `adb push <zip> /sdcard/` (NOT MTP) → TWRP → Install. The flasher backs up the current boot to `/sdcard/A50-UEFI/` first and verifies by SHA-256.
+2. **Never delete the AxionOS boot backup in `/sdcard/A50-UEFI/`.**
+3. Stuck? Hold Power + Vol Down → TWRP → restore the AxionOS boot backup → back to Android.
+4. Never write `/dev/sd*` directly. `docs/RECOVERY.md` has the Odin fallback.
+5. After a panic/reboot, in TWRP: `sh scripts/read-pstore-twrp.sh` (copies `/sys/fs/pstore` + `/proc/last_kmsg` to `/sdcard/A50-UEFI/pstore/`).
 
 ## Layout
-
 | Path | What |
 |---|---|
-| `device/a50/device.conf` | single source of truth; every value tagged VERIFIED / UNVERIFIED / UNKNOWN |
-| `stage0/` | freestanding AArch64 probe + tiny chainloader (clang+lld only). Draws CurrentEL, load PC, x0/DTB, timer, MIDR… on the framebuffer, installs an exception screen, can copy an appended UEFI FD to `CHAIN_LOAD_ADDR` and jump |
-| `tools/bootimg.py` | boot.img v0/v1/v2 `info/unpack/repack/pack/chain` (stdlib only) |
-| `tools/collect_a50_info.sh` | read-only data collector over adb (redacts serials/IMEI) |
-| `packaging/zip/` + `scripts/mkflashzip.sh` | TWRP zip: device check, whitelist `boot|recovery`, backup, write, SHA-256 verify, auto-rollback |
-| `scripts/build.sh` | test / stage0 / package / all (used by CI) |
-| `scripts/build-edk2.sh`, `platform/A50Pkg/` | EDK2 driver + plan; refuses to run until a real memory map exists |
-| `.github/workflows/build.yml` | CI: shellcheck → unit/PIC/flasher tests → build → artifact → release on `v*` tags; manual inputs `fb_base`, `chain_load_addr`, `build_edk2` |
-| `docs/` | `PLAN.md` (phases), `HONESTY.md` (verified matrix), `GROUND_TRUTH.md` (what I need from you), `PHASE0.md`, `RECOVERY.md` |
+| `stage0/` | freestanding AArch64 chainloader/probe (clang+lld) |
+| `platform/A50Pkg/`, `scripts/build-edk2.sh` | EDK2 platform (SoC lib, GOP, buttons, menu app) |
+| `payload/initramfs/` | `init.c` (static no-libc init), Wi-Fi/net/status scripts, `a50-fb.c` fb text tool |
+| `tools/` | `bootimg.py` (pack/chain), `mkpayload.py`, `fdtdump.py`, `a50-fbinfo.c` (read-only fb ioctls), collectors |
+| `scripts/` | build, flash-zip, serial `term.ps1`/`send-file.ps1`, `collect-linux-dump.sh`, `test-fb.sh`, `build-kernel.sh`, `read-pstore-twrp.sh`, Wi-Fi sync/hotspot PowerShell |
+| `packaging/` | TWRP flash zip + collector zip templates |
+| `tests/` | unit tests (bootimg, mkcpio, flasher, wifi-add, collector) |
+| `docs/` | ARCHITECTURE, HISTORY, DISPLAY, KERNEL-REBUILD, KNOWN-ISSUES, STATUS, HONESTY, PLAN, RECOVERY, GROUND_TRUTH, PHASE0 |
 
-## Packaging model
+## What is deliberately NOT in this repo
+Samsung boot images, kernels, ramdisks, DTBs, Ubuntu/Alpine tarballs, built zips, the EDK2 checkout, any Wi-Fi SSID/password, serials/IMEI/MAC. Provide your own from your own device.
 
-`stage0` is an arm64 `Image` (valid header, position-independent) placed in the **kernel** slot of
-your own boot.img header. s-boot loads it like a kernel. Later `bootimg.py chain` appends the EDK2 FD
-and stage0 relocates it. Flash UEFI to `boot`, keep TWRP in `recovery` as the rescue path.
-
-## Hard rules
-
-* Never flash anything not built from **your** boot.img header without reading `docs/HONESTY.md`.
-* Keep full stock firmware for Odin on your PC before the first flash.
-* Do not commit Samsung images (`.gitignore` blocks them).
+## License
+MIT (see `LICENSE`). Third-party: EDK2 (BSD-2-Clause-Patent), font in `third_party/font/`. Samsung kernel sources are GPL-2.0 and live elsewhere.

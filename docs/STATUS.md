@@ -51,3 +51,8 @@ PMU reset verification, cold-reset path.
 - Manage networks with: a50-wifi-add "SSID" "PASSWORD" [priority].
 - SSH from the laptop with an ed25519 key works (no password).
 - Still open: kernel framebuffer / display, USB network (RNDIS Code 10, NCM host->device drops), UFS DMA in UEFI, mainline kernel, GitHub Actions CI never run.
+
+## Update 2026-12-20: see README status table
+- v69 crashed (FBIOBLANK pointer bug); v71 `a50-fb` fixes it; display root cause analysed in docs/DISPLAY.md (fix untested).
+- v72 (wifi.txt + avahi) built, flash result UNKNOWN. v73 = v72 userland + cmdline `panic=5`, same AxionOS kernel; NOT flashed yet.
+- Kernel rebuild: docs/KERNEL-REBUILD.md; scripts/build-kernel.sh (never run).
