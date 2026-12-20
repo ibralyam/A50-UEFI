@@ -1,0 +1,43 @@
+[Defines]
+  INF_VERSION    = 0x00010005
+  BASE_NAME      = A50GopDxe
+  FILE_GUID      = 4a50a505-60b0-4a50-8f10-a50a50a50002
+  MODULE_TYPE    = DXE_DRIVER
+  VERSION_STRING = 1.0
+  ENTRY_POINT    = A50GopEntry
+
+[Sources]
+  A50GopDxe.c
+
+[Packages]
+  MdePkg/MdePkg.dec
+  MdeModulePkg/MdeModulePkg.dec
+  A50Pkg/A50Pkg.dec
+
+[LibraryClasses]
+  UefiDriverEntryPoint
+  UefiBootServicesTableLib
+  UefiRuntimeServicesTableLib
+  DebugLib
+  BaseMemoryLib
+  MemoryAllocationLib
+  DevicePathLib
+  FrameBufferBltLib
+  PcdLib
+
+[Protocols]
+  gEfiGraphicsOutputProtocolGuid
+  gEfiDevicePathProtocolGuid
+
+[Guids]
+  gEfiGlobalVariableGuid
+
+[Pcd]
+  gA50PkgTokenSpaceGuid.PcdFbBase
+  gA50PkgTokenSpaceGuid.PcdFbWidth
+  gA50PkgTokenSpaceGuid.PcdFbHeight
+  gA50PkgTokenSpaceGuid.PcdFbStrideBytes
+  gA50PkgTokenSpaceGuid.PcdFbBgr
+
+[Depex]
+  TRUE

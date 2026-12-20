@@ -1,0 +1,25 @@
+[Defines]
+  INF_VERSION    = 0x00010005
+  BASE_NAME      = A50UfsProbe
+  FILE_GUID      = 7d1c0a50-a50b-4a50-8c3e-50a5a50a5003
+  MODULE_TYPE    = DXE_DRIVER
+  VERSION_STRING = 1.0
+  ENTRY_POINT    = A50UfsProbeEntry
+
+[Sources]
+  A50UfsProbe.c
+
+[Packages]
+  MdePkg/MdePkg.dec
+
+[LibraryClasses]
+  UefiDriverEntryPoint
+  UefiBootServicesTableLib
+  DebugLib
+  IoLib
+  BaseMemoryLib
+  CacheMaintenanceLib
+  DxeServicesTableLib
+
+[Depex]
+  TRUE

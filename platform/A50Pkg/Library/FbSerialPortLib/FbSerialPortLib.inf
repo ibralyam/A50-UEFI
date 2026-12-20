@@ -1,0 +1,30 @@
+[Defines]
+  INF_VERSION                    = 0x0001001A
+  BASE_NAME                      = FbSerialPortLib
+  FILE_GUID                      = 6c9d1b2e-0f5a-4c8e-8d71-a50a50a50a52
+  MODULE_TYPE                    = BASE
+  VERSION_STRING                 = 1.0
+  LIBRARY_CLASS                  = SerialPortLib
+
+[Sources]
+  FbSerialPortLib.c
+  render.c
+  render.h
+  fbcon.c
+  fbcon.h
+  font8x16.h
+
+[Packages]
+  MdePkg/MdePkg.dec
+  A50Pkg/A50Pkg.dec
+
+[LibraryClasses]
+  PcdLib
+
+[Pcd]
+  gA50PkgTokenSpaceGuid.PcdFbBase
+  gA50PkgTokenSpaceGuid.PcdFbWidth
+  gA50PkgTokenSpaceGuid.PcdFbHeight
+  gA50PkgTokenSpaceGuid.PcdFbStrideBytes
+  gA50PkgTokenSpaceGuid.PcdFbBgr
+  gA50PkgTokenSpaceGuid.PcdDebugConsoleScale

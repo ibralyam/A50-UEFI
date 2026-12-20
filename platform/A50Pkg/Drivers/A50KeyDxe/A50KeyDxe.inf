@@ -1,0 +1,36 @@
+[Defines]
+  INF_VERSION    = 0x00010005
+  BASE_NAME      = A50KeyDxe
+  FILE_GUID      = 7d1c0a50-a50b-4a50-8c3e-50a5a50a5001
+  MODULE_TYPE    = DXE_DRIVER
+  VERSION_STRING = 1.0
+  ENTRY_POINT    = A50KeyEntry
+
+[Sources]
+  A50KeyDxe.c
+
+[Packages]
+  MdePkg/MdePkg.dec
+  MdeModulePkg/MdeModulePkg.dec
+  A50Pkg/A50Pkg.dec
+
+[LibraryClasses]
+  UefiDriverEntryPoint
+  UefiBootServicesTableLib
+  UefiRuntimeServicesTableLib
+  DebugLib
+  BaseMemoryLib
+  DevicePathLib
+  IoLib
+  UefiLib
+  PrintLib
+
+[Protocols]
+  gEfiSimpleTextInProtocolGuid
+  gEfiDevicePathProtocolGuid
+
+[Guids]
+  gEfiGlobalVariableGuid
+
+[Depex]
+  TRUE

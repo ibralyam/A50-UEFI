@@ -1,0 +1,22 @@
+## @file
+#  Samsung Galaxy A50 (SM-A505F, Exynos 9610) platform package declaration.
+#  Every value below comes from device.conf (verified on device, see docs/PHASE0.md); the DSC overrides them
+#  from that file via scripts/build-edk2.sh.
+[Defines]
+  DEC_SPECIFICATION              = 0x0001001B
+  PACKAGE_NAME                   = A50Pkg
+  PACKAGE_GUID                   = 5E0F0E8A-3C0B-4C6D-9B3B-A50A50A50A50
+  PACKAGE_VERSION                = 0.1
+
+[Guids]
+  gA50PkgTokenSpaceGuid          = { 0x7b1c5a50, 0x2d3e, 0x4f10, { 0x8a, 0x50, 0xa5, 0x0a, 0x50, 0xa5, 0x0a, 0x50 } }
+
+[PcdsFixedAtBuild]
+  # Linear framebuffer s-boot leaves programmed (DECON window 3 -> IDMA2); xrgb8888
+  gA50PkgTokenSpaceGuid.PcdFbBase|0xCA000000|UINT64|0x00000001
+  gA50PkgTokenSpaceGuid.PcdFbWidth|1080|UINT32|0x00000002
+  gA50PkgTokenSpaceGuid.PcdFbHeight|2340|UINT32|0x00000003
+  gA50PkgTokenSpaceGuid.PcdFbStrideBytes|4320|UINT32|0x00000004
+  gA50PkgTokenSpaceGuid.PcdFbBgr|0|UINT32|0x00000005
+  # Debug text console scale (glyph 8x16 * scale)
+  gA50PkgTokenSpaceGuid.PcdDebugConsoleScale|1|UINT32|0x00000006

@@ -1,0 +1,30 @@
+[Defines]
+  INF_VERSION                    = 0x0001001A
+  BASE_NAME                      = A50VirtMemInfoLib
+  FILE_GUID                      = 8a1c3f06-6f0e-4d0b-9b8e-a50a50a50a51
+  MODULE_TYPE                    = BASE
+  VERSION_STRING                 = 1.0
+  LIBRARY_CLASS                  = ArmVirtMemInfoLib
+
+[Sources]
+  A50VirtMemInfoLib.c
+
+[Packages]
+  MdePkg/MdePkg.dec
+  EmbeddedPkg/EmbeddedPkg.dec
+  ArmPkg/ArmPkg.dec
+  ArmVirtPkg/ArmVirtPkg.dec
+  A50Pkg/A50Pkg.dec
+
+[LibraryClasses]
+  ArmLib
+  BaseLib
+  DebugLib
+  MemoryAllocationLib
+
+[Pcd]
+  gArmTokenSpaceGuid.PcdSystemMemoryBase
+  gArmTokenSpaceGuid.PcdSystemMemorySize
+  gA50PkgTokenSpaceGuid.PcdFbBase
+  gA50PkgTokenSpaceGuid.PcdFbHeight
+  gA50PkgTokenSpaceGuid.PcdFbStrideBytes

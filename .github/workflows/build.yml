@@ -1,0 +1,105 @@
+name: build
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      fb_base:
+        description: "Framebuffer physical address (e.g. 0xNNNNNNNN) - leave empty to use device.conf"
+        required: false
+        default: ""
+      chain_load_addr:
+        description: "Free-RAM address to copy the appended UEFI FD to - empty = chain disabled"
+        required: false
+        default: ""
+      build_edk2:
+        description: "Also try the EDK2 build (needs platform/A50Pkg/A50.dsc)"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install toolchain
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends clang lld llvm shellcheck dash zip unzip python3 file
+      - name: Lint shell
+        run: |
+          shellcheck -S warning -x scripts/build.sh scripts/build-edk2.sh scripts/mkcollectzip.sh scripts/mkflashzip.sh tools/*.sh tests/*.sh
+          shellcheck -S error -s bash payload/initramfs/*.sh scripts/pivot.sh scripts/probe-display.sh
+          shellcheck -S warning -s sh packaging/zip/META-INF/com/google/android/update-binary packaging/collect/META-INF/com/google/android/update-binary
+      - name: Unit tests, PIC check, flasher simulation
+        run: scripts/build.sh test
+      - name: Own init (static aarch64, no libc) compiles
+        run: |
+          clang -target aarch64-linux-gnu -nostdlib -static -ffreestanding -fno-stack-protector -O2 -fuse-ld=lld -Wl,-e,_start payload/initramfs/init.c -o /tmp/a50-init
+          clang -target aarch64-linux-gnu -nostdlib -static -ffreestanding -fno-stack-protector -O2 -fuse-ld=lld -Wl,-e,_start -Wall payload/initramfs/a50-fb.c -o /tmp/a50-fb
+          file /tmp/a50-init | grep -q 'ARM aarch64'
+      - name: Initramfs builder and Wi-Fi helper tests
+        run: |
+          python3 tests/test_mkcpio.py
+          bash tests/test_wifi_add.sh
+
+  stage0:
+    needs: test
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install toolchain
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends clang lld llvm zip unzip python3
+      - name: Build + package
+        env:
+          FB_BASE: ${{ inputs.fb_base }}
+          CHAIN_LOAD_ADDR: ${{ inputs.chain_load_addr }}
+        run: scripts/build.sh package
+      - name: Collector zip
+        run: scripts/build.sh collect
+      - uses: actions/upload-artifact@v4
+        with:
+          name: a50-stage0
+          path: dist/
+          if-no-files-found: error
+      - name: Release (tags only)
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            dist/*.zip
+            dist/SHA256SUMS
+          body: |
+            Phase 0 probe. The zip in this release was built from UNVERIFIED defaults
+            (generic boot.img header). For real hardware, build locally with
+            TEMPLATE_BOOTIMG=<your dump> scripts/build.sh package. See docs/HONESTY.md.
+
+  edk2:
+    if: ${{ github.event_name != 'workflow_dispatch' || inputs.build_edk2 }}
+    needs: test
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install toolchain
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends build-essential uuid-dev git clang lld llvm python3 zip unzip
+      - name: Build EDK2 (clang, DEBUG) and the stage0 payload
+        run: scripts/build-edk2.sh
+      - name: Package the flashable zip (chain load at 0x90000000, DECON trigger on)
+        run: CHAIN_LOAD_ADDR=0x90000000 UEFI_FD=dist/a50-uefi-payload.bin DECON_TRIGGER=1 scripts/build.sh package
+      - uses: actions/upload-artifact@v4
+        with:
+          name: a50-edk2
+          path: |
+            dist/a50-uefi-payload.bin
+            dist/*.zip
+          if-no-files-found: error

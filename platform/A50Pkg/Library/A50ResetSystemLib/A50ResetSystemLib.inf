@@ -1,0 +1,21 @@
+[Defines]
+  INF_VERSION    = 1.29
+  BASE_NAME      = A50ResetSystemLib
+  FILE_GUID      = 4a50a505-0f1c-4f0e-9d7b-a50a50a50001
+  MODULE_TYPE    = BASE
+  VERSION_STRING = 1.0
+  LIBRARY_CLASS  = ResetSystemLib
+
+[Sources]
+  A50ResetSystemLib.c
+
+[Packages]
+  MdePkg/MdePkg.dec
+  MdeModulePkg/MdeModulePkg.dec
+  A50Pkg/A50Pkg.dec
+
+[LibraryClasses]
+  BaseLib
+  DebugLib
+  IoLib
+  TimerLib
