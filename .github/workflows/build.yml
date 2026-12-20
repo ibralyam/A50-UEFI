@@ -60,9 +60,13 @@ jobs:
           sudo apt-get install -y --no-install-recommends clang lld llvm zip unzip python3
       - name: Build + package
         env:
-          FB_BASE: ${{ inputs.fb_base }}
-          CHAIN_LOAD_ADDR: ${{ inputs.chain_load_addr }}
-        run: scripts/build.sh package
+          IN_FB_BASE: ${{ inputs.fb_base }}
+          IN_CHAIN_LOAD_ADDR: ${{ inputs.chain_load_addr }}
+        run: |
+          # push events have no inputs: an empty env var would override device.conf
+          [ -n "$IN_FB_BASE" ] && export FB_BASE="$IN_FB_BASE"
+          [ -n "$IN_CHAIN_LOAD_ADDR" ] && export CHAIN_LOAD_ADDR="$IN_CHAIN_LOAD_ADDR"
+          scripts/build.sh package
       - name: Collector zip
         run: scripts/build.sh collect
       - uses: actions/upload-artifact@v4
