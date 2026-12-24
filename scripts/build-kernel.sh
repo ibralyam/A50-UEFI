@@ -6,7 +6,8 @@
 set -euo pipefail
 HERE=$(cd "$(dirname "$0")/.." && pwd)
 W=${WORK:-$HERE/build-kernel}; SRC=$W/src; OUT=$W/out
-: "${KERNEL_REPO:?set KERNEL_REPO (unknown to us, ask the kernel author)}"
+KERNEL_REPO=${KERNEL_REPO:-https://github.com/ibralyam/android_kernel_samsung_exynos9610_mint}
+KERNEL_REF=${KERNEL_REF:-a50-linux}   # source is newer than "Beta 1413": DECON/DSIM may differ from dpu20.zip
 TOOLCHAIN=${TOOLCHAIN:-$W/proton-clang}
 REF_KERNEL=${REF_KERNEL:-}
 step=${1:-all}

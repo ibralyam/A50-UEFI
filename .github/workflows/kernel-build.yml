@@ -1,0 +1,30 @@
+name: kernel-build
+on: workflow_dispatch
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: deps
+        run: sudo apt-get update && sudo apt-get install -y clang lld llvm gcc-aarch64-linux-gnu bc bison flex libssl-dev libelf-dev cpio xz-utils
+      - name: clone kernel
+        run: git clone --depth 1 -b a50-linux https://github.com/ibralyam/android_kernel_samsung_exynos9610_mint k
+      - name: config
+        run: |
+          cp kernel/config-a50.txt k/.config
+          cd k
+          export ARCH=arm64 LLVM=1 CROSS_COMPILE=aarch64-linux-gnu-
+          scripts/kconfig/merge_config.sh -m .config ../kernel/a50-extra.config
+          make olddefconfig
+          grep -E 'USER_NS|OVERLAY_FS|VETH|BRIDGE=|BINDERFS' .config
+      - name: build
+        run: |
+          cd k
+          export ARCH=arm64 LLVM=1 CROSS_COMPILE=aarch64-linux-gnu-
+          make -j$(nproc) Image 2>&1 | tail -n 200
+      - uses: actions/upload-artifact@v4
+        with:
+          name: a50-kernel
+          path: |
+            k/arch/arm64/boot/Image
+            k/.config
