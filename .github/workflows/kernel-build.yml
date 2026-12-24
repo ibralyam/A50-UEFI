@@ -25,7 +25,9 @@ jobs:
           export ANDROID_MAJOR_VERSION=r
           export ARCH=arm64 LLVM=1 CROSS_COMPILE=aarch64-linux-gnu-
           set -o pipefail
-          make -j$(nproc) Image 2>&1 | tee ../build.log | tail -n 200
+          make olddefconfig < <(yes "") 2>&1 | tee ../build.log | tail -n 20
+          grep -nE 'CPU_MASK' .config | tee -a ../build.log || true
+          make -j$(nproc) Image < <(yes "") 2>&1 | tee -a ../build.log | tail -n 200
       - name: keep config
         if: always()
         run: cp k/.config build-config.txt || true
