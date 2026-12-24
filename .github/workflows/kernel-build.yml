@@ -2,46 +2,41 @@ name: kernel-build
 on: workflow_dispatch
 jobs:
   build:
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-22.04
+    timeout-minutes: 180
     steps:
       - uses: actions/checkout@v4
       - name: deps
-        run: sudo apt-get update && sudo apt-get install -y clang lld llvm gcc-aarch64-linux-gnu bc bison flex libssl-dev libelf-dev cpio xz-utils
+        run: sudo apt-get update && sudo apt-get install -y bzip2 lib32stdc++6 libc6-dev-i386 libncurses5 jq cpio bc bison flex libssl-dev libelf-dev git
       - name: clone kernel
-        run: git clone --depth 1 -b a50-linux https://github.com/ibralyam/android_kernel_samsung_exynos9610_mint k
-      - name: config
+        run: git clone --depth 1 --recurse-submodules --shallow-submodules -b a50-linux https://github.com/ibralyam/android_kernel_samsung_exynos9610_mint k
+      - name: config delta
         run: |
-          cp kernel/config-a50.txt k/.config
-          cd k
-          grep -rn -A8 'config LITTLE_CPU_MASK' --include=Kconfig* . | head -30
-          export ANDROID_MAJOR_VERSION=r
-          [ -f drivers/kernelsu/Kconfig ] || { rm -rf drivers/kernelsu; mkdir -p drivers/kernelsu; : > drivers/kernelsu/Kconfig; : > drivers/kernelsu/Makefile; }
-          export ARCH=arm64 LLVM=1 CROSS_COMPILE=aarch64-linux-gnu-
-          scripts/kconfig/merge_config.sh -m .config ../kernel/a50-extra.config
-          make olddefconfig
-          grep -E 'USER_NS|OVERLAY_FS|VETH|BRIDGE=|BINDERFS' .config
+          # Mint's own build.sh: exynos9610-a50_core_defconfig + variant configs + Proton clang 13
+          cat kernel/a50-extra.config >> k/kernel/configs/mint_variant_aosp.config
+          echo "--- delta appended:"; tail -n 30 k/kernel/configs/mint_variant_aosp.config
       - name: build
         run: |
           cd k
-          export ANDROID_MAJOR_VERSION=r
-          export ARCH=arm64 LLVM=1 CROSS_COMPILE=aarch64-linux-gnu-
           set -o pipefail
-          make olddefconfig < <(yes "") 2>&1 | tee ../build.log | tail -n 20
-          grep -nE 'CPU_MASK' .config | tee -a ../build.log || true
-          make -k -j$(nproc) KCFLAGS="-Wno-error" Image < <(yes "") 2>&1 | tee -a ../build.log | tail -n 200
+          ./build.sh --automated --device a50 --variant aosp --android 11 -p 2>&1 | tee ../build.log | tail -n 100
       - name: show errors
         if: failure()
-        run: grep -nE "error:|\*\*\* \[|undefined (reference|symbol)|ld.lld:|Error [0-9]" build.log | sort -u -k2 | head -80
+        run: grep -nE -A3 "error:|\*\*\* \[|undefined (reference|symbol)|ld.lld:|E: " build.log | head -120
       - name: keep config
         if: always()
-        run: cp k/.config build-config.txt || true
+        run: |
+          mkdir -p dist
+          cp k/.config dist/build-config.txt || true
+          cp build.log dist/ || true
+          IMG=$(find k/arch/arm64/boot k/out -name Image -type f 2>/dev/null | head -1 || true)
+          [ -n "$IMG" ] && cp "$IMG" dist/Image || true
+          cp k/out/boot.img dist/boot-android.img 2>/dev/null || true
+          ls -la dist
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: a50-kernel
           include-hidden-files: true
           if-no-files-found: warn
-          path: |
-            k/arch/arm64/boot/Image
-            build-config.txt
-            build.log
+          path: dist/
