@@ -13,6 +13,7 @@ jobs:
         run: |
           cp kernel/config-a50.txt k/.config
           cd k
+          grep -rn -A8 'config LITTLE_CPU_MASK' --include=Kconfig* . | head -30
           export ANDROID_MAJOR_VERSION=r
           [ -f drivers/kernelsu/Kconfig ] || { rm -rf drivers/kernelsu; mkdir -p drivers/kernelsu; : > drivers/kernelsu/Kconfig; : > drivers/kernelsu/Makefile; }
           export ARCH=arm64 LLVM=1 CROSS_COMPILE=aarch64-linux-gnu-
