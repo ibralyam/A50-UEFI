@@ -15,14 +15,18 @@ Windows ARM64 was dropped (Samsung uH hypervisor owns EL2). Android is only used
 | Own static init, USB CDC-ACM serial shell (COM port), file transfer | VERIFIED |
 | Ubuntu 24.04.5 rootfs.img on userdata (persistent) | VERIFIED |
 | Wi-Fi (SLSI mx140, needs `/vendor` bind in the chroot), DHCP, SSH key login | VERIFIED (v68) |
-| `wifi.txt` import, avahi `a50.local`, hotspot/sync PowerShell scripts | written, NOT tested on device/Windows |
-| Display *from Linux* (framebuffer) | NOT WORKING: panel keeps the s-boot frame; root cause understood from driver source, fix untested (`FBIOBLANK 0` then pan) |
-| Touch | UNKNOWN |
+| `wifi.txt` import, avahi, hotspot/sync scripts | written, not tested |
+| Display from Linux (ION BUFFER window, DECON format 3, 1080x2340) | VERIFIED |
+| Touch (sec_touchscreen), on-screen keyboard, terminal UI, launcher layer | VERIFIED |
+| Speaker audio (firmware feed, PCM0 to SIFS0 to UAIF2 TFA9872, abox kernel patch) | VERIFIED |
+| s2idle suspend | VERIFIED |
+| Deep suspend | HANGS |
+| Sensors (sensorhub), camera, modem, Bluetooth | NOT WORKING |
 | UFS access from UEFI (DMA) | NOT WORKING (parked; Linux sees UFS fine) |
 | USB networking (RNDIS Code 10, NCM host→device dropped) | NOT WORKING (serial/Wi-Fi used instead) |
-| Self-built kernel | NOT STARTED; script exists, Mint source URL and Proton clang 13 unknown/unavailable |
-| Mainline kernel, GPU (Mali-G72), Waydroid | NOT STARTED; Waydroid blocked by kernel config (see docs/KERNEL-REBUILD.md) |
-| CI (GitHub Actions) | workflow written, NEVER RUN; shellcheck never run |
+| Self-built kernel | CI workflow defined (kernel/), not run |
+| Mainline kernel, GPU (Mali-G72), Waydroid | see docs/ROADMAP.md and docs/KERNEL-CONFIG.md |
+| CI (GitHub Actions) | reported green (run 50639150083) by another session; not independently checked |
 
 ## Boot chain
 
@@ -78,3 +82,6 @@ Samsung boot images, kernels, ramdisks, DTBs, Ubuntu/Alpine tarballs, built zips
 
 ## License
 MIT (see `LICENSE`). Third-party: EDK2 (BSD-2-Clause-Patent), font in `third_party/font/`. Samsung kernel sources are GPL-2.0 and live elsewhere.
+
+## Docs
+HISTORY, STATUS, ROADMAP, KERNEL-CONFIG, KERNEL-REBUILD, AUDIO, DISPLAY, ARCHITECTURE, RECOVERY, KNOWN-ISSUES, TEST-GUIDE in `docs/`.

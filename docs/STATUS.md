@@ -56,3 +56,29 @@ PMU reset verification, cold-reset path.
 - v69 crashed (FBIOBLANK pointer bug); v71 `a50-fb` fixes it; display root cause analysed in docs/DISPLAY.md (fix untested).
 - v72 (wifi.txt + avahi) built, flash result UNKNOWN. v73 = v72 userland + cmdline `panic=5`, same AxionOS kernel; NOT flashed yet.
 - Kernel rebuild: docs/KERNEL-REBUILD.md; scripts/build-kernel.sh (never run).
+
+## Update 2026-12-21 (sync)
+- Repos/CI/kernel artifact: see docs/KERNEL-REBUILD.md (all [CLAIM] from the owner's other session; not verified here).
+- New scripts: make-chain.sh (v74 wrapper, never overwrites), post-boot-test.sh. Synthetic DTB fixture for fdt_test.
+- Still untested by anyone: v73 (panic=5), new kernel boot, pstore after pure panic, test-fb.sh, touch, audio/modem/camera/sensors/suspend.
+
+## Update 2026-12-23
+- MILESTONE: Linux draws on the panel. v77 shows a status screen at boot (host, Wi-Fi IP, uptime, load, memory, battery) through a DECON BUFFER window + ION dma-buf. See docs/DISPLAY.md. Touch input already works (/dev/input/event4).
+- Known cosmetic issue: first column of the status text is partly cut at the left edge (add a margin). Load average is high (14) right after boot.
+- Next: left margin, touch-driven UI (on-screen keyboard / launcher) on top of a50-fb2, then Waydroid/fbdev apps; kernel rebuild only if needed (CONFIG_DRM off; USER_NS/OVERLAY etc. off for containers).
+- The old `no-screen` flag in userdata/a50 had to be renamed for the status screen to start.
+
+## Update 2026-12-23 (evening)
+- VERIFIED on device (user, photo + transcript): `a50-ui` touch terminal + on-screen keyboard works; touch works; v81 boot-time audio routing log OK; `a50-ctl beep`, `bright`, `batt` work.
+- Speaker audio works (docs/AUDIO.md): fwfeed + PCM0->SIFS0->UAIF2 + v80 kernel patch (abox NULL skip).
+- `a50-ctl sensors`: accelerometer/gyro/light/mag/proximity sysfs nodes exist but name/raw_data are EMPTY (sensorhub not enabled; grip_sensor TC3XXK answers). Open.
+- Not tested: `a50-ctl suspend`, UI autostart (`touch /mnt/d/a50/ui`), camera, modem, Bluetooth (no /sys/class/bluetooth, no rfkill).
+- Zips: v79 (fwfeed), v80 (abox patch), v81 (all: audio auto, a50-ctl, a50-ui, margin 28).
+- 2026-12-23 17:17 VERIFIED (transcript): `a50-ctl suspend 20` = s2idle via rtcwake (/dev/rtc0) worked: slept 20 s, woke on RTC alarm, abox re-booted ("Calliope is ready to sing"), shell alive. Deep (`mem`) suspend NOT tested. UI autostart flag was created/removed by user (touch/rm), reboot with the flag not yet tested.
+- 2026-12-23 20:23 VERIFIED (user): deep suspend `rtcwake -m mem -s 30` HANGS (command stops, phone does not reboot, needs forced restart). Use s2idle only. Cause unknown (no klog yet). Do not add deep suspend to a50-ctl.
+- 2026-12-24 12:38 VERIFIED (transcript): sensors. Sensorhub (CHUB_EXYNOS9610, mcu_rev SLSI010,SLSI0121030800) answers mcu_name/mcu_rev, but sensor nodes return EINVAL and sensor_state/spec are empty. Writing `1` to /sys/class/sensors/ssp_sensor/enable -> "I/O error"; dmesg: `[SSP] do_transfer: sensorhub is not working`, `enable_sensor: commnd error -1`, then contexthub_reset: "download os fails", "chub reset fail" -> the PHONE REBOOTED. DO NOT enable sensors via ssp enable. PARKED. Open idea: hub OS image load at reset (fwfeed stops after 600 s; cause unproven); mailbox SFR dump all zero.
+- 2026-12-24 12:46 VERIFIED (photo): UI autostart works. With userdata/a50/ui present, after reboot (`echo b > /proc/sysrq-trigger`; plain `reboot` is ignored in the chroot) the panel shows the touch terminal (prompt root@a50:/#) + on-screen keyboard. `/tmp/a50-ui.log` not found in the chroot afterwards (cause unknown, maybe /tmp is a different tmpfs). User removed the flag again afterwards.
+
+## 2026-12-24 17:52 — v82 launcher
+- VERIFIED(user): semua tombol launcher bekerja (Bri-/Bri+/Beep/Batt/IP/Cpu/Clr/Mem/Ping/Sus/Reb!).
+- Roadmap: docs/ROADMAP.md. Next: build ulang kernel Mint + namespaces/overlay/veth/bridge.

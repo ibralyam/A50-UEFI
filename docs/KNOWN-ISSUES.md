@@ -7,6 +7,6 @@
 6. `a50-wifi-add` earlier wrote placeholder networks (`NAMA_SSID_SEKOLAH`); remove with `a50-wifi-add -d "SSID"`.
 7. v72 (wifi.txt + avahi), `sync-wifi.ps1`, `a50-hotspot.ps1`: untested.
 8. CPU cluster labelling mismatch (cpuinfo vs DT).
-9. CI never run; shellcheck never run; `stage0/test/sample.dtb` not tracked so some tests fail on a fresh clone.
+9. CI never run; shellcheck never run; `stage0/test/sample.dtb` (Samsung live DTB) is not tracked; `make test` now falls back to a synthetic fixture (`tests/gen_sample_dtb.py`, 5 RAM + 19 reserved, made-up addresses). Remote CI reportedly skips fdt_test instead: both changes touch stage0/Makefile, expect a merge conflict.
 10. Privacy: never share serial/IMEI/MAC/bdaddr/androidboot.*; never commit Wi-Fi credentials.
 11. Reports corrected: px[0]=0 in fbinfo was not an anomaly (probe after reboot); binder devices ARE configured; MODULES=y but none loaded.
