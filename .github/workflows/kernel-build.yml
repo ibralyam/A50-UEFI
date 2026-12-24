@@ -24,10 +24,18 @@ jobs:
           cd k
           export ANDROID_MAJOR_VERSION=r
           export ARCH=arm64 LLVM=1 CROSS_COMPILE=aarch64-linux-gnu-
-          make -j$(nproc) Image 2>&1 | tail -n 200
+          set -o pipefail
+          make -j$(nproc) Image 2>&1 | tee ../build.log | tail -n 200
+      - name: keep config
+        if: always()
+        run: cp k/.config build-config.txt || true
       - uses: actions/upload-artifact@v4
+        if: always()
         with:
           name: a50-kernel
+          include-hidden-files: true
+          if-no-files-found: warn
           path: |
             k/arch/arm64/boot/Image
-            k/.config
+            build-config.txt
+            build.log
