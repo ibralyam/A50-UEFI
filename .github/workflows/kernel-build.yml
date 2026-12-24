@@ -28,7 +28,10 @@ jobs:
           set -o pipefail
           make olddefconfig < <(yes "") 2>&1 | tee ../build.log | tail -n 20
           grep -nE 'CPU_MASK' .config | tee -a ../build.log || true
-          make -j$(nproc) KCFLAGS="-Wno-error" Image < <(yes "") 2>&1 | tee -a ../build.log | tail -n 200
+          make -k -j$(nproc) KCFLAGS="-Wno-error" Image < <(yes "") 2>&1 | tee -a ../build.log | tail -n 200
+      - name: show errors
+        if: failure()
+        run: grep -nE "error:|\*\*\* \[|undefined (reference|symbol)|ld.lld:|Error [0-9]" build.log | sort -u -k2 | head -80
       - name: keep config
         if: always()
         run: cp k/.config build-config.txt || true
