@@ -13,6 +13,8 @@ jobs:
         run: |
           cp kernel/config-a50.txt k/.config
           cd k
+          export ANDROID_MAJOR_VERSION=r
+          [ -f drivers/kernelsu/Kconfig ] || { rm -rf drivers/kernelsu; mkdir -p drivers/kernelsu; : > drivers/kernelsu/Kconfig; : > drivers/kernelsu/Makefile; }
           export ARCH=arm64 LLVM=1 CROSS_COMPILE=aarch64-linux-gnu-
           scripts/kconfig/merge_config.sh -m .config ../kernel/a50-extra.config
           make olddefconfig
@@ -20,6 +22,7 @@ jobs:
       - name: build
         run: |
           cd k
+          export ANDROID_MAJOR_VERSION=r
           export ARCH=arm64 LLVM=1 CROSS_COMPILE=aarch64-linux-gnu-
           make -j$(nproc) Image 2>&1 | tail -n 200
       - uses: actions/upload-artifact@v4
