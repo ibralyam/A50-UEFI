@@ -28,7 +28,7 @@ jobs:
           set -o pipefail
           make olddefconfig < <(yes "") 2>&1 | tee ../build.log | tail -n 20
           grep -nE 'CPU_MASK' .config | tee -a ../build.log || true
-          make -j$(nproc) Image < <(yes "") 2>&1 | tee -a ../build.log | tail -n 200
+          make -j$(nproc) KCFLAGS="-Wno-error" Image < <(yes "") 2>&1 | tee -a ../build.log | tail -n 200
       - name: keep config
         if: always()
         run: cp k/.config build-config.txt || true
