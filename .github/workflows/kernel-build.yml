@@ -22,7 +22,8 @@ jobs:
           ./build.sh --automated --device a50 --variant aosp --android 11 -p 2>&1 | tee ../build.log | tail -n 100
       - name: show errors
         if: failure()
-        run: grep -nE -A3 "error:|\*\*\* \[|undefined (reference|symbol)|ld.lld:|E: " build.log | head -120
+        run: |
+          grep -nE -A3 "error:|\*\*\* \[|undefined (reference|symbol)|ld.lld:|E: " build.log | head -120
       - name: keep config
         if: always()
         run: |
