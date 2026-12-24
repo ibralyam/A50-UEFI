@@ -60,7 +60,6 @@ model=$(getprop ro.product.model 2>/dev/null)
 ui_print "device='$dev' model='$model'"
 match=0
 for c in $CODENAMES; do
-    # shellcheck disable=SC2254  # $c is a device codename, glob match is intended
     case "$dev" in $c) match=1 ;; esac
 done
 case "$model" in SM-A505*) match=1 ;; esac

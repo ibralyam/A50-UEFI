@@ -22,6 +22,15 @@ static s64 sc(s64 n, s64 a, s64 b, s64 c, s64 d, s64 e, s64 f)
 static int opn(const char *p) { return (int)sc(56, AT_FDCWD, (s64)p, 2, 0, 0, 0); }
 static s64 ioc(int fd, u64 req, void *arg) { return sc(29, fd, (s64)req, (s64)arg, 0, 0, 0); }
 static void err(const char *s) { u64 n = 0; while (s[n]) n++; sc(64, 2, (s64)s, (s64)n, 0, 0, 0); }
+static void rep(const char *tag, s64 r)   /* prints "tag=<ret>\n" to stderr (v76: show ioctl results) */
+{
+    char b[48]; int n = 0; while (tag[n]) { b[n] = tag[n]; n++; }
+    b[n++] = '=';
+    u64 v = (u64)(r < 0 ? -r : r); if (r < 0) b[n++] = '-';
+    char t[24]; int k = 0; do { t[k++] = '0' + v % 10; v /= 10; } while (v);
+    while (k) b[n++] = t[--k];
+    b[n++] = '\n'; sc(64, 2, (s64)b, n, 0, 0, 0);
+}
 
 #define MAXC 160
 #define MAXR 160
@@ -53,7 +62,7 @@ static void draw(void)
                     }
                 }
         }
-    if (dopan) ioc(fbfd, 0x4606, &var);   /* FBIOPAN_DISPLAY: OFF by default, untested on this DECON */
+    if (dopan) rep("pan", ioc(fbfd, 0x4606, &var));   /* FBIOPAN_DISPLAY: OFF by default, untested on this DECON */
 }
 static void clr(void)
 {
@@ -82,7 +91,7 @@ int main(int argc, char **argv)
     fbfd = fd;
     /* FBIOBLANK takes the blank mode BY VALUE (0 = unblank), not a pointer. v69 passed &int, so the Samsung
      * decon_fb_notifier_event logger read a pointer's low bits as the mode (negative => bad table index) and oopsed. */
-    if (dounblank) ioc(fd, 0x4611, (void *)0);
+    if (dounblank) rep("unblank", ioc(fd, 0x4611, (void *)0));
     if (ioc(fd, 0x4600, &var) < 0) { err("a50-fb: FBIOGET_VSCREENINFO failed\n"); return 1; }
     u32 fix[24];
     if (ioc(fd, 0x4602, fix) < 0) { err("a50-fb: FBIOGET_FSCREENINFO failed\n"); return 1; }

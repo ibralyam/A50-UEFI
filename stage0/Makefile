@@ -58,7 +58,8 @@ test: $(B)/render_test $(B)/report_test $(B)/fdt_test $(B)/fbcon_test
 	$(B)/fbcon_test
 	$(B)/render_test
 	$(B)/report_test
-	@if [ -f test/sample.dtb ]; then $(B)/fdt_test test/sample.dtb | tee $(B)/fdt_test.out | grep -q "ram=5 reserved=19" && echo "fdt_test: OK (5 RAM + 19 reserved entries from sample.dtb)"; else echo "fdt_test: SKIP (test/sample.dtb is not tracked; copy your own live DTB there)"; fi
+	@d=test/sample.dtb; [ -f $$d ] || { d=$(B)/sample_synth.dtb; python3 -I ../tests/gen_sample_dtb.py $$d; echo "fdt_test: test/sample.dtb absent, using synthetic fixture"; }; \
+	$(B)/fdt_test $$d | tee $(B)/fdt_test.out | grep -q "ram=5 reserved=19" && echo "fdt_test: OK (5 RAM + 19 reserved entries)"
 
 $(B)/fbcon_test: test/fbcon_test.c src/fbcon.c src/fbcon.h src/render.c src/render.h | $(B)
 	gcc -std=c11 -Wall -Wextra -Werror -O1 -fsanitize=address,undefined -o $@ test/fbcon_test.c src/fbcon.c src/render.c

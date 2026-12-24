@@ -21,10 +21,21 @@ echo "nameserver 1.1.1.1" > /newroot/etc/resolv.conf 2>/dev/null
 if [ -x /a50-fb ] && [ -e /dev/fb0 ] && [ ! -e /mnt/d/a50/no-screen ]; then
   /bin/sh /a50-status.sh 2>/dev/null | /a50-fb >/dev/null 2>&1 &
 fi
+# Touch terminal (a50-ui): always installed into the chroot; autostarts only if userdata/a50/ui exists
+if [ -x /a50-ui ] && [ -d /newroot/usr/local/bin ]; then
+  cp /a50-ui /newroot/usr/local/bin/a50-ui 2>/dev/null && chmod 755 /newroot/usr/local/bin/a50-ui
+  if [ -e /mnt/d/a50/ui ] && [ -e /dev/fb0 ]; then
+    ( sleep 25; exec chroot /newroot /usr/bin/env -i HOME=/root TERM=vt100 PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin /usr/local/bin/a50-ui >/newroot/tmp/a50-ui.log 2>&1 ) &
+  fi
+fi
 # Wi-Fi: vendor firmware must exist inside the chroot (the driver stat()s /vendor from the opener's root)
 mkdir -p /mnt/vendor /newroot/vendor
 mountpoint -q /mnt/vendor || mount -o ro /dev/sda26 /mnt/vendor 2>/dev/null
 mountpoint -q /newroot/vendor || mount --bind /mnt/vendor /newroot/vendor 2>/dev/null
+[ -x /a50-fwfeed.sh ] && [ -d /mnt/vendor/firmware ] && /bin/sh /a50-fwfeed.sh >/dev/null 2>&1 &
+# helpers + audio routing in the chroot
+for f in a50-ctl a50-audio-setup; do [ -f /$f.sh ] && [ -d /newroot/usr/local/bin ] && cp /$f.sh /newroot/usr/local/bin/$f && chmod 755 /newroot/usr/local/bin/$f; done
+[ -x /newroot/usr/local/bin/a50-audio-setup ] && ( chroot /newroot /usr/bin/env -i PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin /bin/sh /usr/local/bin/a50-audio-setup ) >/dev/null 2>&1 &
 if [ -x /newroot/bin/bash ]; then
   chroot /newroot /usr/bin/env -i PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin /bin/bash /proc/1/root/a50-wifi.sh >/newroot/tmp/a50-wifi.log 2>&1 &
 fi

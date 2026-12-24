@@ -9,6 +9,9 @@
 
   UNVERIFIED on device until the first run: whether this kernel survives UEFI having touched GIC/timer (we switch them off below).
 **/
+#ifndef A50_NO_CLEAR_WINEN
+#define A50_CLEAR_WINEN 1   // v75 default on; build with -DA50_NO_CLEAR_WINEN to get the v74-and-earlier behaviour
+#endif
 #include <Uefi.h>
 #include <Pi/PiDxeCis.h>
 #include <Library/UefiLib.h>
@@ -291,6 +294,15 @@ A50LinuxBootMain (
     return EFI_DEVICE_ERROR;
   }
 
+  // v75: show s-boot's DECON window enables / channel map so the photo of this screen carries the evidence.
+  Print (L"DECON DPATH0=0x%08x DPATH1=0x%08x WINEN-clear=%a\n",
+         MmioRead32 (0x148b0214), MmioRead32 (0x148b0218),
+#ifdef A50_CLEAR_WINEN
+         "yes"
+#else
+         "no"
+#endif
+         );
   Print (L"kernel copied to 0x%lx. Jumping in 3 s...\n", (UINT64)KERNEL_DEST);
   gBS->Stall (3000000);
 
@@ -329,6 +341,13 @@ A50LinuxBootMain (
   // v54: stop DECON's per-TE frame trigger so no display master reads the framebuffer through the kernel's SysMMU (v51 log:
   // "exynos-sysmmu 14820000 READ PAGE FAULT at 0xca52c200" -> panic). s-boot leaves HW_TRIG_EN=0, HW_TRIG_MASK=1 (0x3010); our stage0 set HW_TRIG_EN.
   MmioWrite32 (0x148b0070, (MmioRead32 (0x148b0070) & ~0x1U) | 0x10U);
+#ifdef A50_CLEAR_WINEN
+  // v75 (hypothesis, UNVERIFIED): s-boot leaves DECON window 3 enabled (DATA_PATH_CONTROL_0 bit12) mapped to IDMA channel 2
+  // (DATA_PATH_CONTROL_1 = 0x2000), whose base is 0xca000000 (physical). Once the kernel re-enables the trigger, that DMA reads
+  // 0xca... through the DPU SysMMU and faults ("Unrecoverable System MMU Fault"). Clear all four WIN_EN bits (shadow register;
+  // the kernel reprograms the windows itself on unblank/pan). Only DATA_PATH_CONTROL_0 bits 0,4,8,12 are touched.
+  MmioWrite32 (0x148b0214, MmioRead32 (0x148b0214) & ~0x1111U);
+#endif
   Mark (4, 0xFFFFFF);     // white: MMU/caches off, branching to the kernel now
   ((LINUX_ENTRY)(UINTN)KERNEL_DEST)(DTB_ADDR, 0, 0, 0);
 
