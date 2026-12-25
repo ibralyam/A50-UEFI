@@ -30,8 +30,17 @@ jobs:
           mkdir -p dist
           cp k/.config dist/build-config.txt || true
           cp build.log dist/ || true
-          IMG=$(find k/arch/arm64/boot k/out -name Image -type f 2>/dev/null | head -1 || true)
-          [ -n "$IMG" ] && cp "$IMG" dist/Image || true
+          echo "--- candidates:"; find k -name Image -type f -exec ls -la --time-style=full-iso {} \; 2>/dev/null
+          IMG=k/arch/arm64/boot/Image
+          [ -f "$IMG" ] || IMG=$(find k/arch/arm64/boot k/out -name Image -type f 2>/dev/null | head -1)
+          echo "using: $IMG"
+          cp "$IMG" dist/Image || true
+          k/scripts/extract-ikconfig "$IMG" > dist/image-config.txt 2>/dev/null || true
+          echo "--- config inside Image:"
+          grep -E "CONFIG_USER_NS|CONFIG_OVERLAY_FS|CONFIG_VETH|CONFIG_BRIDGE=|CONFIG_UH=|CONFIG_SECURITY_DEFEX|LITTLE_CPU_MASK" dist/image-config.txt || echo "NONE FOUND"
+          echo "--- config in k/.config:"
+          grep -E "CONFIG_USER_NS|CONFIG_OVERLAY_FS|CONFIG_VETH|CONFIG_BRIDGE=|CONFIG_UH=|CONFIG_SECURITY_DEFEX|LITTLE_CPU_MASK" k/.config
+          ls -la --time-style=full-iso k/.config k/include/generated/compile.h 2>/dev/null; cat k/include/generated/compile.h 2>/dev/null
           cp k/out/boot.img dist/boot-android.img 2>/dev/null || true
           ls -la dist
       - uses: actions/upload-artifact@v4
