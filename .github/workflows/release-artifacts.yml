@@ -42,11 +42,13 @@ jobs:
           last=$( { gh api "repos/$GITHUB_REPOSITORY/tags?per_page=100" --paginate --jq '.[].name'; gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --paginate --jq '.[].tag_name'; } | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -1 || true)
           IFS=. read -r a b _ <<< "${last:-v0.0.0}"; a=${a#v}
           tag="v$a.$((b+1)).0"
-          gh release create "$tag" out/* --target "$sha" --title "$tag" --notes "Artifacts of run $RUN_ID (commit ${sha:0:7})." --latest=false
+          # a commit that touched workflow files cannot be tagged by the workflow token: fall back to the current commit
+          tgt=$sha
+          gh release create "$tag" out/* --target "$tgt" --title "$tag" --notes "Artifacts of run $RUN_ID (commit ${sha:0:7})." --latest=false || { tgt=$GITHUB_SHA; gh release create "$tag" out/* --target "$tgt" --title "$tag" --notes "Artifacts of run $RUN_ID (commit ${sha:0:7})." --latest=false; }
           if gh release view latest >/dev/null 2>&1; then
-            gh api -X PATCH "repos/$GITHUB_REPOSITORY/git/refs/tags/latest" -f sha="$sha" -F force=true >/dev/null
+            gh api -X PATCH "repos/$GITHUB_REPOSITORY/git/refs/tags/latest" -f sha="$tgt" -F force=true >/dev/null
             gh release edit latest --notes "Newest build: $tag (run $RUN_ID, commit ${sha:0:7})." >/dev/null
           else
-            gh release create latest --target "$sha" --title latest --notes "Newest build: $tag (run $RUN_ID, commit ${sha:0:7})." --latest
+            gh release create latest --target "$tgt" --title latest --notes "Newest build: $tag (run $RUN_ID, commit ${sha:0:7})." --latest
           fi
           gh release upload latest out/* --clobber
